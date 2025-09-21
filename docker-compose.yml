@@ -1,0 +1,78 @@
+# docker-compose.yml
+services:
+  app:
+    build:
+      context: ./onboard-ai
+      dockerfile: Dockerfile
+    env_file:
+      - ./onboard-ai/.env
+    volumes:
+      - ./onboard-ai:/app
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /app/serviceAccountKey.json
+      FIRESTORE_EMULATOR_HOST: firebase-emulator:8080
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    ports:
+      - "8081:8081"
+    depends_on:
+      - firebase-emulator
+      - redis
+      - neo4j # <-- ADD THIS
+    command: >
+      gunicorn --workers 1 --threads 8 --timeout 0 --reload --bind 0.0.0.0:8081 main:app
+
+  worker:
+    build:
+      context: ./onboard-ai
+      dockerfile: Dockerfile
+    env_file:
+      - ./onboard-ai/.env
+    volumes:
+      - ./onboard-ai:/app
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /app/serviceAccountKey.json
+      FIRESTORE_EMULATOR_HOST: firebase-emulator:8080
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      - firebase-emulator
+      - redis
+      - neo4j # <-- ADD THIS
+    command: celery -A celery_worker.celery_app worker --loglevel=info
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  # --- NEW NEO4J SERVICE ---
+  neo4j:
+    image: neo4j:5-community
+    ports:
+      - "7474:7474" # Web browser UI
+      - "7687:7687" # Bolt driver port for our Python app
+    environment:
+      # Set a simple password for local development
+      NEO4J_AUTH: neo4j/password
+    volumes:
+      - ./neo4j-data:/data
+
+  firebase-emulator:
+    build:
+      context: ./emulator
+    ports:
+      - "4000:4000"
+      - "8080:8080"
+      - "9099:9099"
+      - "9150:9150"
+    volumes:
+      - .:/app
+    command: >
+      sh -c "firebase emulators:start 
+      --project=jobintro-ai 
+      --only=firestore,auth 
+      --config=/app/firebase.json"
+
+volumes:
+  neo4j-data: # <-- ADD THIS TO PERSIST NEO4J DATA
